@@ -19,7 +19,7 @@ from flask import Flask, jsonify, request, send_from_directory
 truststore.inject_into_ssl()
 ROOT = Path(__file__).resolve().parent
 def gemini_key():
-    return dotenv_values(ROOT / ".env").get("GOOGLE_API_KEY")
+    return os.getenv("JALVANI_GEMINI_KEY") or dotenv_values(ROOT / ".env").get("GOOGLE_API_KEY")
 
 
 load_dotenv(ROOT / ".env")
@@ -60,12 +60,21 @@ with next(ROOT.glob("FINAL EXCEL*.csv")).open(encoding="utf-8-sig") as file:
 
 
 @app.before_request
-def local_only():
-    if request.host.split(":")[0] not in {"localhost", "127.0.0.1"}:
-        return "Local access only", 403
+def check_origin():
+    hostname = os.getenv("RENDER_EXTERNAL_HOSTNAME")
     origin = request.origin
-    if origin and not origin.startswith(("http://localhost:", "http://127.0.0.1:")):
+    if hostname:
+        allowed = {"https://" + hostname, os.getenv("FRONTEND_URL", "").rstrip("/")}
+        if origin and origin not in allowed:
+            return "Origin denied", 403
+    elif (request.host.split(":")[0] not in {"localhost", "127.0.0.1"} or
+          (origin and not origin.startswith(("http://localhost:", "http://127.0.0.1:")))):
         return "Local access only", 403
+
+
+@app.get("/health")
+def health():
+    return jsonify(status="ok")
 
 
 @app.after_request
