@@ -3,6 +3,8 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain.chains import RetrievalQA
 import os
+from pathlib import Path
+from dotenv import load_dotenv
 
 
 
@@ -13,9 +15,9 @@ db = FAISS.load_local("faiss_index", embeddings, allow_dangerous_deserialization
 
 
 
-os.environ["GOOGLE_API_KEY"] = "AIzaSyCAqLUT-PskLGVXMyw4i9mAzI6wvYd7YDA"
+load_dotenv(Path(__file__).with_name(".env"))
 
-llm = ChatGoogleGenerativeAI(model="gemini-1.5-flash")
+llm = ChatGoogleGenerativeAI(model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"))
 
 # 7️⃣ Build RetrievalQA chain
 qa = RetrievalQA.from_chain_type(

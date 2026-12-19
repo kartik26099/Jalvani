@@ -1,7 +1,9 @@
+import {ui,teal,ink,muted,line} from '@/hooks/Design';
+import { API, withWater, useWater } from '@/hooks/Water';
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, useWindowDimensions, ScrollView, TextInput, TouchableOpacity, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { MessageCircle, Send, Bot, User, Lightbulb } from 'lucide-react-native';
+import { Sparkles, ArrowUp, Bot, User, ArrowUpRight, Droplets, Sprout, CloudRain, ChartSpline, Bell, Leaf } from 'lucide-react-native';
 
 interface Message {
   id: string;
@@ -10,389 +12,129 @@ interface Message {
   timestamp: Date;
 }
 
-export default function ChatbotScreen() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: '1',
-      text: 'Hello! I\'m your Water Management Assistant. I can help you with groundwater data analysis, water budget calculations, and sustainability recommendations. What would you like to know?',
-      sender: 'bot',
-      timestamp: new Date(),
-    }
-  ]);
+export default withWater(ChatbotScreen);
+
+function ChatbotScreen() {
+  const {data} = useWater();
+  return <Conversation key={data.label + data.source + data.area} />;
+}
+
+function Conversation() {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [error, setError] = useState('');
+  const [history, setHistory] = useState<string[]>([]);
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
 
+  const narrow = useWindowDimensions().width < 680;
   const quickActions = [
-    'Current water levels',
-    'Water budget analysis',
-    'Sustainability tips',
-    'Alert thresholds',
-    'Rainfall forecast',
-    'Conservation methods',
-  ];
+    ['Current water levels',Droplets],
+    ['Explain the groundwater trend',ChartSpline],
+    ['How should I plan irrigation?',Sprout],
+    ['Rainfall forecast',CloudRain],
+    ['How can I save water this week?',Leaf],
+    ['How do alert thresholds work?',Bell],
+  ] as const;
 
-  const sendMessage = async () => {
-    if (!inputText.trim()) return;
-
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      text: inputText.trim(),
-      sender: 'user',
-      timestamp: new Date(),
-    };
-
-    setMessages(prev => [...prev, userMessage]);
+  const {data} = useWater();
+  const sendMessage = async (question = inputText.trim()) => {
+    if (!question || isTyping) return;
+    setMessages(prev => [...prev, {id: String(Date.now()), text: question, sender:'user', timestamp:new Date()}]);
     setInputText('');
     setIsTyping(true);
+    setError('');
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
 
-    // Simulate bot response
-    setTimeout(() => {
-      const botResponse = generateBotResponse(userMessage.text);
-      const botMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        text: botResponse,
-        sender: 'bot',
-        timestamp: new Date(),
-      };
-      setMessages(prev => [...prev, botMessage]);
+    try {
+      const result = await fetch(API + '/api/query', {
+        method:'POST', headers:{'Content-Type':'application/json'}, signal:controller.signal,
+        body:JSON.stringify({district:data.district, area:data.area, history, archive:data.source === 'Historical CSV', question}),
+      });
+      const payload = await result.json();
+      if (!result.ok || !payload.answer) {
+        setError(payload.error || 'Gemini is unavailable. Please retry.');
+        return;
+      }
+      const text = payload.answer;
+      setHistory(prev => [...prev.slice(-2), question, text.slice(0, 1200)]);
+      setMessages(prev => [...prev, {id:String(Date.now()+1), text, sender:'bot', timestamp:new Date()}]);
+    } catch {
+      setError('Could not reach Gemini. Check the Flask server and retry.');
+    } finally {
+      clearTimeout(timeout);
       setIsTyping(false);
-    }, 1500);
-  };
-
-  const generateBotResponse = (userInput: string): string => {
-    const input = userInput.toLowerCase();
-    
-    if (input.includes('water level') || input.includes('current')) {
-      return 'Based on the latest DWLR readings:\n\n• DWLR-North-01: 8.2m (Critical - below threshold)\n• DWLR-Central-05: 12.5m (Good)\n• DWLR-South-03: 9.8m (Warning)\n• DWLR-East-02: 15.2m (Good)\n\nWould you like detailed analysis for any specific station?';
     }
-    
-    if (input.includes('budget') || input.includes('calculation')) {
-      return 'For water budget analysis, I need some information:\n\n• Regional population\n• Agricultural area (hectares)\n• Industrial water usage\n• Current groundwater recharge rates\n\nYou can use the Budget Calculator tab for detailed calculations, or I can help you interpret existing results. What specific aspect interests you?';
-    }
-    
-    if (input.includes('sustain') || input.includes('tip') || input.includes('conserv')) {
-      return 'Here are key sustainability recommendations:\n\n🌊 Water Conservation:\n• Implement drip irrigation\n• Fix leakages promptly\n• Use native, drought-resistant crops\n\n♻️ Recharge Enhancement:\n• Rainwater harvesting systems\n• Percolation tanks\n• Contour bunding\n\n📊 Monitoring:\n• Regular groundwater level checks\n• Soil moisture monitoring\n• Usage pattern analysis\n\nWould you like details on any specific method?';
-    }
-    
-    if (input.includes('alert') || input.includes('threshold')) {
-      return 'Current alert thresholds:\n\n🚨 Critical: < 8.5 meters\n⚠️ Warning: < 10.0 meters\n✅ Good: > 10.0 meters\n\nRainfall alerts:\n• No rain for 7+ days triggers drought alert\n• Heavy rainfall (>50mm/day) triggers flood watch\n\nYou can customize these thresholds in the Alerts tab. Would you like to know about setting up custom alerts for your region?';
-    }
-    
-    if (input.includes('rain') || input.includes('weather') || input.includes('forecast')) {
-      return 'Current weather data:\n\n🌧️ Last 24h rainfall: 5.2mm\n📅 7-day forecast: Light showers expected\n☁️ Monsoon status: Pre-monsoon phase\n\nFor detailed weather forecasts and their impact on groundwater recharge, I recommend checking with local meteorological services. Would you like tips on interpreting rainfall data for water management?';
-    }
-    
-    if (input.includes('help') || input.includes('what can you do')) {
-      return 'I can assist you with:\n\n📊 Real-time Data Analysis\n• Current water levels\n• Trend interpretation\n• Comparative analysis\n\n💧 Water Management\n• Budget calculations\n• Conservation strategies\n• Sustainability planning\n\n🚨 Alert Management\n• Threshold explanations\n• Custom alert setup\n• Risk assessment\n\n🌾 Agricultural Guidance\n• Crop water requirements\n• Irrigation optimization\n• Seasonal planning\n\nJust ask me anything about water management!';
-    }
-    
-    // Default response
-    return 'I understand you\'re asking about water management. I can help with:\n\n• Current groundwater levels and trends\n• Water budget calculations and analysis\n• Conservation and sustainability strategies\n• Alert thresholds and monitoring\n• Agricultural water management\n\nCould you be more specific about what you\'d like to know? You can also try one of the quick actions below.';
-  };
-
-  const sendQuickAction = (action: string) => {
-    setInputText(action);
-    sendMessage();
   };
 
   useEffect(() => {
     scrollViewRef.current?.scrollToEnd({ animated: true });
-  }, [messages]);
+  }, [messages, error, isTyping]);
 
-  return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <View style={styles.headerContent}>
-          <MessageCircle size={24} color="#FFFFFF" />
-          <View style={styles.headerText}>
-            <Text style={styles.title}>Water Assistant</Text>
-            <Text style={styles.subtitle}>AI-powered water management help</Text>
-          </View>
+  return <SafeAreaView edges={[]} style={ui.page}>
+    <KeyboardAvoidingView style={{flex:1,alignSelf:'center',width:'100%',maxWidth:900,paddingHorizontal:narrow?14:26}}
+      behavior={Platform.OS==='ios'?'padding':'height'}>
+      <View style={[ui.spread,{paddingVertical:18,borderBottomWidth:1,borderColor:line}]}>
+        <View style={{flex:1,gap:5}}>
+          <Text style={ui.title}>Water assistant</Text>
+          <Text style={ui.text}>{data.label} · {data.source}</Text>
         </View>
+        {!!messages.length&&<TouchableOpacity disabled={isTyping} onPress={()=>{setMessages([]);setHistory([]);setError('');}}>
+          <Text style={ui.link}>New chat</Text>
+        </TouchableOpacity>}
       </View>
-
-      <KeyboardAvoidingView 
-        style={styles.chatContainer}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <ScrollView 
-          ref={scrollViewRef}
-          style={styles.messagesContainer}
-          contentContainerStyle={styles.messagesContent}
-        >
-          {messages.map((message) => (
-            <View
-              key={message.id}
-              style={[
-                styles.messageContainer,
-                message.sender === 'user' ? styles.userMessage : styles.botMessage
-              ]}
-            >
-              <View style={styles.messageHeader}>
-                <View style={[
-                  styles.avatar,
-                  message.sender === 'user' ? styles.userAvatar : styles.botAvatar
-                ]}>
-                  {message.sender === 'user' ? (
-                    <User size={16} color="#FFFFFF" />
-                  ) : (
-                    <Bot size={16} color="#FFFFFF" />
-                  )}
-                </View>
-                <Text style={styles.senderName}>
-                  {message.sender === 'user' ? 'You' : 'Assistant'}
-                </Text>
-                <Text style={styles.timestamp}>
-                  {message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                </Text>
-              </View>
-              <View style={[
-                styles.messageBubble,
-                message.sender === 'user' ? styles.userBubble : styles.botBubble
-              ]}>
-                <Text style={[
-                  styles.messageText,
-                  message.sender === 'user' ? styles.userText : styles.botText
-                ]}>
-                  {message.text}
-                </Text>
-              </View>
+      <ScrollView ref={scrollViewRef} keyboardShouldPersistTaps="handled" style={{flex:1}}
+        contentContainerStyle={{flexGrow:1,paddingVertical:20,gap:18,justifyContent:messages.length?'flex-start':'center'}}>
+        {!messages.length&&<View style={{alignItems:'center',gap:narrow?14:20}}>
+          <View style={{padding:16,borderRadius:23,backgroundColor:'#d5f1eb'}}><Sparkles size={32} color={teal}/></View>
+          <Text style={{fontWeight:'700',letterSpacing:-1,fontSize:narrow?26:36,textAlign:'center',color:ink}}>Ask about water in {data.label}</Text>
+          <Text style={[ui.text,{textAlign:'center',maxWidth:510}]}>Get suggestions from Gemini using local readings and weather. Include your crop or water use for more specific advice.</Text>
+          <View style={{flexDirection:'row',flexWrap:'wrap',gap:12,width:'100%',maxWidth:670,marginTop:8}}>
+            {quickActions.map(([action,Icon])=><TouchableOpacity key={action} onPress={()=>sendMessage(action)}
+              style={[ui.card,ui.row,{flexGrow:1,flexBasis:narrow?'100%':'45%',borderRadius:16,padding:narrow?14:19}]}>
+              <Icon size={19} color={teal}/><Text style={{color:ink,fontWeight:'600',flex:1}}>{action}</Text>
+              <ArrowUpRight size={16} color={muted}/>
+            </TouchableOpacity>)}
+          </View>
+        </View>}
+        {messages.map(message=>{
+          const user=message.sender==='user';
+          const Icon=user?User:Bot;
+          return <View key={message.id} style={{alignSelf:user?'flex-end':'flex-start',maxWidth:'90%',gap:7}}>
+            <View style={ui.row}>
+              <Icon size={16} color={teal}/>
+              <Text style={ui.link}>{user?'You':'Gemini'}</Text>
+              <Text style={{fontSize:12,color:muted}}>{message.timestamp.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</Text>
             </View>
-          ))}
-
-          {isTyping && (
-            <View style={[styles.messageContainer, styles.botMessage]}>
-              <View style={styles.messageHeader}>
-                <View style={[styles.avatar, styles.botAvatar]}>
-                  <Bot size={16} color="#FFFFFF" />
-                </View>
-                <Text style={styles.senderName}>Assistant</Text>
-              </View>
-              <View style={[styles.messageBubble, styles.botBubble, styles.typingBubble]}>
-                <Text style={[styles.messageText, styles.botText]}>
-                  Analyzing data...
-                </Text>
-              </View>
+            <View style={[ui.card,{backgroundColor:user?teal:'white',padding:16,borderColor:user?teal:line}]}>
+              <Text selectable style={{color:user?'white':ink,fontSize:15,lineHeight:24}}>{message.text}</Text>
             </View>
-          )}
+          </View>;
+        })}
+        {!!error&&<View style={ui.card}>
+          <Text accessibilityRole="alert" style={{color:'#991b1b'}}>{error}</Text>
+          <TouchableOpacity onPress={()=>sendMessage(messages[messages.length-1].text)}><Text style={[ui.link,{marginTop:12}]}>Retry</Text></TouchableOpacity>
+        </View>}
+        {isTyping&&<Text style={ui.text}>Checking local data…</Text>}
+      </ScrollView>
+      {!!messages.length && !isTyping && <View style={{height:51}}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {quickActions.map(([action,Icon]) => <TouchableOpacity key={action} onPress={()=>sendMessage(action)}
+            style={[ui.row,{borderRadius:18,backgroundColor:'white',borderWidth:1,borderColor:line,paddingHorizontal:12,marginRight:8,height:38}]}>
+            <Icon size={15} color={teal}/><Text style={{fontSize:13,color:ink}}>{action}</Text>
+          </TouchableOpacity>)}
         </ScrollView>
-
-        <View style={styles.quickActionsContainer}>
-          <View style={styles.quickActionsHeader}>
-            <Lightbulb size={16} color="#6B7280" />
-            <Text style={styles.quickActionsTitle}>Quick Questions</Text>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            {quickActions.map((action, index) => (
-              <TouchableOpacity
-                key={index}
-                style={styles.quickAction}
-                onPress={() => sendQuickAction(action)}
-              >
-                <Text style={styles.quickActionText}>{action}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-
-        <View style={styles.inputContainer}>
-          <View style={styles.inputWrapper}>
-            <TextInput
-              style={styles.textInput}
-              value={inputText}
-              onChangeText={setInputText}
-              placeholder="Ask about water levels, budgets, sustainability..."
-              multiline
-              maxLength={500}
-            />
-            <TouchableOpacity
-              style={[styles.sendButton, !inputText.trim() && styles.sendButtonDisabled]}
-              onPress={sendMessage}
-              disabled={!inputText.trim() || isTyping}
-            >
-              <Send size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
-  );
+      </View>}
+      <View style={[ui.card,ui.row,{padding:10,paddingLeft:18,marginBottom:18}]}>
+        <TextInput style={{flex:1,minWidth:0,fontSize:16,color:ink,paddingVertical:10}}
+          value={inputText} onChangeText={setInputText} placeholder="Ask a water question…" placeholderTextColor={muted}
+          onSubmitEditing={()=>sendMessage()} maxLength={500}/>
+        <TouchableOpacity accessibilityLabel="Send message" onPress={()=>sendMessage()} disabled={!inputText.trim()||isTyping}
+          style={{padding:11,borderRadius:14,backgroundColor:!inputText.trim()||isTyping?'#b0c8c9':teal}}>
+          <ArrowUp size={20} color="white"/>
+        </TouchableOpacity>
+      </View>
+    </KeyboardAvoidingView>
+  </SafeAreaView>;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
-  header: {
-    backgroundColor: '#8B5CF6',
-    padding: 20,
-  },
-  headerContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  headerText: {
-    flex: 1,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#E9D5FF',
-  },
-  chatContainer: {
-    flex: 1,
-  },
-  messagesContainer: {
-    flex: 1,
-  },
-  messagesContent: {
-    padding: 16,
-    paddingBottom: 20,
-  },
-  messageContainer: {
-    marginBottom: 16,
-  },
-  userMessage: {
-    alignItems: 'flex-end',
-  },
-  botMessage: {
-    alignItems: 'flex-start',
-  },
-  messageHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-    gap: 8,
-  },
-  avatar: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  userAvatar: {
-    backgroundColor: '#0EA5E9',
-  },
-  botAvatar: {
-    backgroundColor: '#8B5CF6',
-  },
-  senderName: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#374151',
-  },
-  timestamp: {
-    fontSize: 10,
-    color: '#9CA3AF',
-    marginLeft: 'auto',
-  },
-  messageBubble: {
-    maxWidth: '80%',
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-  },
-  userBubble: {
-    backgroundColor: '#0EA5E9',
-    borderBottomRightRadius: 4,
-  },
-  botBubble: {
-    backgroundColor: '#FFFFFF',
-    borderBottomLeftRadius: 4,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-  },
-  typingBubble: {
-    opacity: 0.8,
-  },
-  messageText: {
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  userText: {
-    color: '#FFFFFF',
-  },
-  botText: {
-    color: '#374151',
-  },
-  quickActionsContainer: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#E5E7EB',
-  },
-  quickActionsHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 10,
-  },
-  quickActionsTitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#6B7280',
-  },
-  quickAction: {
-    backgroundColor: '#F3F4F6',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginRight: 8,
-  },
-  quickActionText: {
-    fontSize: 12,
-    color: '#4B5563',
-    fontWeight: '500',
-  },
-  inputContainer: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#E5E7EB',
-  },
-  inputWrapper: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 12,
-    backgroundColor: '#F9FAFB',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-  },
-  textInput: {
-    flex: 1,
-    fontSize: 16,
-    color: '#374151',
-    maxHeight: 100,
-    paddingVertical: 8,
-  },
-  sendButton: {
-    backgroundColor: '#8B5CF6',
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sendButtonDisabled: {
-    backgroundColor: '#D1D5DB',
-  },
-});

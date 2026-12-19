@@ -1,26 +1,30 @@
+import { useWindowDimensions } from 'react-native';
+import { WaterProvider } from '@/hooks/Water';
 import { Tabs } from 'expo-router';
-import { Droplets, TriangleAlert as AlertTriangle, Map, Calculator, MessageCircle } from 'lucide-react-native';
+import { ChartSpline as Clock, LayoutDashboard as Droplets, Bell as AlertTriangle, Map, Sparkles as MessageCircle } from 'lucide-react-native';
 
 export default function TabLayout() {
+  const desktop = useWindowDimensions().width >= 1050;
   return (
-    <Tabs
+    <WaterProvider><Tabs
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
+          display: desktop ? 'none' : 'flex',
           backgroundColor: '#FFFFFF',
           borderTopWidth: 1,
           borderTopColor: '#E5E7EB',
           paddingBottom: 8,
           paddingTop: 8,
-          height: 80,
+          height: 68,
         },
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '600',
           marginTop: 4,
         },
-        tabBarActiveTintColor: '#0EA5E9',
-        tabBarInactiveTintColor: '#9CA3AF',
+        tabBarActiveTintColor: '#007e78',
+        tabBarInactiveTintColor: '#577083',
       }}>
       <Tabs.Screen
         name="index"
@@ -29,6 +33,13 @@ export default function TabLayout() {
           tabBarIcon: ({ size, color }) => (
             <Droplets size={size} color={color} />
           ),
+        }}
+      />
+      <Tabs.Screen
+        name="reading"
+        options={{
+          title: 'Forecast',
+          tabBarIcon: ({ size, color }) => <Clock size={size} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -50,15 +61,6 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="calculator"
-        options={{
-          title: 'Budget',
-          tabBarIcon: ({ size, color }) => (
-            <Calculator size={size} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
         name="chatbot"
         options={{
           title: 'Assistant',
@@ -67,6 +69,6 @@ export default function TabLayout() {
           ),
         }}
       />
-    </Tabs>
+    </Tabs></WaterProvider>
   );
 }

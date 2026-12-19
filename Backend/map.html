@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jalvani stations</title>
+<link rel="stylesheet" href="/leaflet/leaflet.css">
+<script src="/leaflet/leaflet.js"></script>
+<style>
+body{margin:0;font:14px system-ui;color:#103347}#map{height:100vh;background:#e0f2fe}
+aside{position:absolute;z-index:500;left:18px;bottom:30px;background:white;padding:14px;border-radius:16px;max-width:85vw;box-shadow:0 2px 12px #1232}
+button,select{padding:9px;border:1px solid #cbd5e1;border-radius:10px;background:white;color:#103347;max-width:100%}
+button{background:#007e78;color:white;border-color:#007e78;cursor:pointer}
+#status{margin:9px 0 0;max-width:320px;color:#577083;font-size:12px}
+@media(max-width:550px){aside{left:8px;padding:10px}select{max-width:53vw}}
+.leaflet-control-layers,.leaflet-bar{border-radius:12px!important;overflow:hidden}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<aside>
+<select id="stations" aria-label="Station"><option value="">All stations</option></select>
+<button id="locate">My location</button>
+<div id="status" role="status">Loading stations…</div>
+</aside>
+<script>
+const params = new URLSearchParams(location.search);
+const statusBox = document.querySelector('#status');
+const select = document.querySelector('#stations');
+const map = L.map('map').setView([18.5,73.8],9);
+const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+const normal = L.layerGroup().addTo(map), warning = L.layerGroup().addTo(map), critical = L.layerGroup().addTo(map);
+const control = L.control.layers({}, {'Below limit':normal,'Warning':warning,'Critical':critical}).addTo(map);
+const weatherLayers = {};
+for (const [label,key,unit] of [['Rain forecast today','rain','mm'],['Surface soil moisture','soil','%']]) {
+  weatherLayers[label] = {key,unit,layer:L.layerGroup()};
+}
+let position;
+document.querySelector('#locate').onclick = () => {
+  statusBox.textContent = 'Locating…';
+  map.locate({setView:true,maxZoom:13,timeout:12000});
+};
+map.on('locationfound', e => {
+  if(position) position.remove();
+  position = L.circle(e.latlng,{radius:Math.max(15,e.accuracy),color:'#2563eb'}).addTo(map);
+  statusBox.textContent = 'Location accuracy ±' + Math.round(e.accuracy) + ' m';
+});
+map.on('locationerror', () => statusBox.textContent = 'Location unavailable. Check browser permissions.');
+tiles.on('tileerror', () => statusBox.textContent = 'Base map unavailable. Stations remain selectable.');
+fetch('/api/data?district='+encodeURIComponent(params.get('district'))+'&area='+encodeURIComponent(params.get('area') || '')+'&archive='+Number(params.get('archive'))).then(r=>r.json()).then(data=>{
+  const markers = data.stations.map((s,i)=>{
+    const level = s.value >= Number(params.get('critical')) ? critical :
+      s.value >= Number(params.get('warning')) ? warning : normal;
+    const color = level===critical ? '#dc2626' : level===warning ? '#d97706' : '#0284c7';
+    const label = document.createElement('strong');
+    label.textContent = s.name+' · '+s.value+' m · '+s.day;
+    select.add(new Option(s.name+' · '+s.value+' m',String(i)));
+    const marker = L.circleMarker([s.lat,s.lon],{radius:8,color:'white',weight:2,fillColor:color,fillOpacity:1})
+      .bindPopup(label).addTo(level).on('click',()=>{select.value=String(i)});
+    return {marker,level};
+  });
+  if (data.weather) {
+    const center = L.latLngBounds(markers.map(m=>m.marker.getLatLng())).getCenter();
+    Object.entries(weatherLayers).forEach(([label,{key,unit,layer}],i)=>{
+      const value = key==='rain' ? data.weather.rain[0] : data.weather.soil;
+      L.circleMarker(center,{radius:12, color:i?'#7c3aed':'#0891b2'})
+        .bindTooltip(label+' · '+value+' '+unit+' · district estimate',{permanent:true,direction:i?'bottom':'top'})
+        .addTo(layer);
+      control.addOverlay(layer,label);
+    });
+  }
+  function fit(){map.fitBounds(markers.map(m=>m.marker.getLatLng()),{padding:[35,35],maxZoom:13});}
+  fit();
+  select.onchange = ()=>{
+    if(!select.value){map.closePopup();fit();return;}
+    const {marker,level}=markers[Number(select.value)];
+    level.addTo(map);
+    map.setView(marker.getLatLng(),14);
+    marker.openPopup();
+  };
+  statusBox.textContent = markers.length+' sites · Blue below limit · Orange warning · Red critical';
+}).catch(()=>statusBox.textContent='Could not load stations. Refresh the monitor.');
+</script>
+</body></html>

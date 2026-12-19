@@ -13,7 +13,9 @@ import schedule
 app = Flask(__name__)
 
 # Load environment variables
-load_dotenv('supabase_config.env')
+from pathlib import Path
+load_dotenv(Path(__file__).with_name('.env'))
+load_dotenv(Path(__file__).with_name('supabase_config.env'))
 
 class GroundwaterPipeline:
     def __init__(self):
